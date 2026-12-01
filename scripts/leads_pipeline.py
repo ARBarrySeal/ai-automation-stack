@@ -21,6 +21,7 @@ import argparse
 import csv
 import io
 import os
+import re
 import sys
 import time
 from urllib.parse import urlparse
@@ -177,9 +178,26 @@ def gmail_create_draft(company_name: str, email_text: str) -> str | None:
 
 # ── Lead sources ──────────────────────────────────────────────────────────────
 
+def _clean(value, max_len: int = 120) -> str:
+    """Third-party map data is untrusted: drop control characters, collapse
+    whitespace and cap the length before it reaches the email model or the CRM."""
+    text = re.sub(r"[\x00-\x1f\x7f]+", " ", str(value or ""))
+    return re.sub(r"\s+", " ", text).strip()[:max_len]
+
+
+def _clean_url(value) -> str:
+    url = _clean(value, 200)
+    return url if re.match(r"^https?://[^\s\"'<>]+$", url, re.I) else ""
+
+
 def fetch_osm(segment: str, area: str, state: str, limit: int) -> list[dict]:
     """Named organizations of this segment inside `area` (a city or county name) in `state`."""
     filters = SEGMENTS[segment][2]
+    # These go into an Overpass query string, so only allow plain place names.
+    if not re.fullmatch(r"[A-Za-z][A-Za-z .'\-]{0,59}", area or ""):
+        raise SystemExit(f"Invalid --area {area!r}: use a plain city or county name")
+    if state and not re.fullmatch(r"[A-Za-z]{2}", state):
+        raise SystemExit(f"Invalid --state {state!r}: use a 2-letter abbreviation")
     state_area = f'area["ISO3166-2"="US-{state.upper()}"]->.s;' if state else ""
     in_state = "(area.s)" if state else ""
     body = "".join(f'nwr{f}["name"](area.a){in_state};' for f in filters)
@@ -197,11 +215,11 @@ def fetch_osm(segment: str, area: str, state: str, limit: int) -> list[dict]:
     for el in r.json().get("elements", []):
         t = el.get("tags", {})
         orgs.append({
-            "name": t["name"].strip(),
-            "website": t.get("website") or t.get("contact:website") or "",
-            "phone": t.get("phone") or t.get("contact:phone") or "",
-            "city": t.get("addr:city", "") or area,
-            "state": t.get("addr:state", "") or state,
+            "name": _clean(t["name"]),
+            "website": _clean_url(t.get("website") or t.get("contact:website")),
+            "phone": _clean(t.get("phone") or t.get("contact:phone"), 30),
+            "city": _clean(t.get("addr:city"), 60) or area,
+            "state": _clean(t.get("addr:state"), 20) or state,
             "source": "OpenStreetMap",
         })
     return orgs
@@ -228,11 +246,11 @@ def fetch_google(segment: str, area: str, state: str, limit: int) -> list[dict]:
     for p in r.json().get("places", []):
         comps = {t: c.get("shortText", "") for c in p.get("addressComponents", []) for t in c.get("types", [])}
         orgs.append({
-            "name": p.get("displayName", {}).get("text", "").strip(),
-            "website": p.get("websiteUri", ""),
-            "phone": p.get("nationalPhoneNumber", ""),
-            "city": comps.get("locality", area),
-            "state": comps.get("administrative_area_level_1", state),
+            "name": _clean(p.get("displayName", {}).get("text")),
+            "website": _clean_url(p.get("websiteUri")),
+            "phone": _clean(p.get("nationalPhoneNumber"), 30),
+            "city": _clean(comps.get("locality"), 60) or area,
+            "state": _clean(comps.get("administrative_area_level_1"), 20) or state,
             "source": "Google Places",
         })
     return orgs

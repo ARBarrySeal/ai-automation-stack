@@ -27,7 +27,7 @@ def check_auth():
     r = requests.post(
         f"{BASE}/api/v1/auths/signin",
         json={"email": EMAIL, "password": PASSWORD},
-        timeout=10,
+        timeout=60,
     )
     if not r.ok or not r.json().get("token"):
         print(f"ERROR: Sign-in failed ({r.status_code}): {r.text[:100]}")
@@ -40,7 +40,7 @@ def check_auth():
 def create_knowledge_base():
     print("\n--- Knowledge Base ---")
     # Check existing
-    r = requests.get(f"{BASE}/api/v1/knowledge/", headers=HEADERS, timeout=10)
+    r = requests.get(f"{BASE}/api/v1/knowledge/", headers=HEADERS, timeout=60)
     items = r.json().get("items", []) if r.ok else []
     existing = {k.get("name"): k.get("id") for k in items}
 
@@ -56,7 +56,7 @@ def create_knowledge_base():
                 "description": f"Reference documents for {BUSINESS_NAME} (from the knowledge/ folder)",
                 "data": {},
             },
-            timeout=10,
+            timeout=60,
         )
         if not r.ok:
             print(f"ERROR creating knowledge base: {r.status_code} {r.text[:100]}")
@@ -190,7 +190,7 @@ def create_model_presets(kb_id):
         },
     ]
 
-    r = requests.get(f"{BASE}/api/v1/models/list", headers=HEADERS, timeout=10)
+    r = requests.get(f"{BASE}/api/v1/models/list", headers=HEADERS, timeout=60)
     existing_ids = {m.get("id") for m in r.json().get("items", [])} if r.ok else set()
 
     for preset in presets:
@@ -202,7 +202,7 @@ def create_model_presets(kb_id):
             f"{BASE}/api/v1/models/create",
             headers=HEADERS,
             json=preset,
-            timeout=10,
+            timeout=60,
         )
         if create_r.ok:
             print(f"  ✓ Created: {preset['name']}")
@@ -229,7 +229,7 @@ def import_n8n_workflows():
         workflow.setdefault("settings", {})
 
         # Check if already imported
-        r = requests.get(f"{N8N_BASE}/workflows", headers=n8n_headers, timeout=10)
+        r = requests.get(f"{N8N_BASE}/workflows", headers=n8n_headers, timeout=60)
         if r.ok:
             names = [w.get("name") for w in r.json().get("data", [])]
             if workflow.get("name") in names:
@@ -241,7 +241,7 @@ def import_n8n_workflows():
             f"{N8N_BASE}/workflows",
             headers=n8n_headers,
             json=workflow,
-            timeout=10,
+            timeout=60,
         )
         if create_r.ok:
             print(f"  ✓ Imported: {workflow.get('name')}")
