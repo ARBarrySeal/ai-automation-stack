@@ -4,7 +4,7 @@ Runs on port 7788 (streamable HTTP), bound to 127.0.0.1.
 
 Tools available in Claude mobile app:
   ask_ollama        — chat directly with local Ollama (free, no API tokens)
-  run_leads_pipeline — trigger CMMC lead generation on desktop
+  run_leads_pipeline — find organizations that may need interpreters and draft outreach
   service_status    — check if relay/n8n/ollama are up
   get_hubspot_leads — list recent CRM leads
   generate_followup — write a follow-up email for a specific company
@@ -12,7 +12,9 @@ Tools available in Claude mobile app:
 Start:
   python pipeline_mcp_server.py
 
-Connect Claude Code on the same machine:
+Connect Claude Code on the same machine (on demand - Claude Code starts it):
+  claude mcp add -s user pipeline-desktop -- <repo>/.venv/Scripts/python.exe <repo>/scripts/pipeline_mcp_server.py --stdio
+Or run it as an always-on HTTP server:
   claude mcp add --transport http pipeline-desktop http://localhost:7788/mcp
 
 WARNING: this server has no authentication and can write to your CRM and run
@@ -28,7 +30,8 @@ import httpx
 import requests
 from fastmcp import FastMCP
 
-from _env import DEFAULT_CITY, DEFAULT_STATE  # also loads .env
+from _env import env, DEFAULT_CITY, DEFAULT_STATE  # also loads .env
+from _relay import ensure_relay
 
 RELAY_URL = "http://localhost:7777/v1/chat/completions"
 OLLAMA_DEFAULT = "qwen2.5:14b"
@@ -48,6 +51,7 @@ def ask_ollama(prompt: str, model: str = OLLAMA_DEFAULT) -> str:
     Supports: qwen2.5:14b (default), qwen2.5-coder:7b, llama3.2:3b, phi4:latest, gemma3:12b, deepseek-r1:7b
     """
     try:
+        ensure_relay()
         r = requests.post(
             RELAY_URL,
             json={"model": model, "messages": [{"role": "user", "content": prompt}], "max_tokens": 1024},
@@ -61,31 +65,32 @@ def ask_ollama(prompt: str, model: str = OLLAMA_DEFAULT) -> str:
 
 @mcp.tool()
 def run_leads_pipeline(
-    naics: str = "541512",
+    segment: str = "clinics",
     count: int = 3,
-    city: str = DEFAULT_CITY,
+    area: str = DEFAULT_CITY or env("BUSINESS_REGION", ""),
     state: str = DEFAULT_STATE,
-    nationwide: bool = False,
+    source: str = "osm",
 ) -> str:
     """
-    Run the CMMC lead generation pipeline on the desktop. Finds DoD contractors and writes outreach emails.
-    naics options: 541512 (IT/cyber), 541330 (engineering), 336411 (aircraft), 541715 (R&D), 332994 (ordnance)
-    Returns a summary of companies found and whether emails were generated.
+    Find local organizations that may need ASL interpreters and write an outreach email for each.
+    segment options: hospitals, clinics, dental, mental-health, senior-living, schools, colleges,
+    courts, law-firms, government, nonprofits, theaters
+    area: city or county name. source: osm (OpenStreetMap, default) or google (Google Places).
+    Returns a summary of organizations found and the emails written.
     """
     script = os.path.join(SCRIPTS_DIR, "leads_pipeline.py")
-    cmd = [sys.executable, script, "--naics", naics, "--count", str(count)]
-    if nationwide:
-        cmd.append("--nationwide")
-    else:
-        cmd += ["--city", city, "--state", state]
+    cmd = [sys.executable, script, "--segment", segment, "--count", str(count),
+           "--area", area, "--state", state, "--source", source]
 
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=180, cwd=SCRIPTS_DIR)
+        # Each email takes about a minute on the local model
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=120 + 120 * count,
+                                cwd=SCRIPTS_DIR, encoding="utf-8", errors="replace")
         output = result.stdout + result.stderr
         # Return last 2000 chars to keep response manageable
         return output[-2000:] if len(output) > 2000 else output
     except subprocess.TimeoutExpired:
-        return "Pipeline timed out after 3 minutes."
+        return "Pipeline timed out."
     except Exception as e:
         return f"Error running pipeline: {e}"
 
@@ -115,7 +120,7 @@ def get_hubspot_leads(limit: int = 10, status: str = "NEW") -> str:
     """
     List recent leads from HubSpot CRM.
     status options: NEW, OPEN, IN_PROGRESS, CONNECTED
-    Returns company names, location, award amount, and last activity date.
+    Returns organization names, location and last activity date.
     """
     try:
         r = requests.post(
@@ -149,19 +154,25 @@ def get_hubspot_leads(limit: int = 10, status: str = "NEW") -> str:
 @mcp.tool()
 def generate_followup(company_name: str, context: str = "") -> str:
     """
-    Write a follow-up CMMC outreach email for a specific company that hasn't responded.
-    company_name: exact company name as it appears in HubSpot
-    context: optional extra context (e.g. 'they make aircraft parts')
-    Returns a ready-to-send follow-up email.
+    Write a follow-up outreach email for an organization that hasn't responded.
+    company_name: exact organization name as it appears in HubSpot
+    context: optional extra context (e.g. 'pediatric clinic in Escondido')
+    Returns a follow-up email draft to review before sending.
     """
+    business = env("BUSINESS_NAME", "our interpreting agency")
+    booking = env("CALENDLY_URL", "")
     prompt = (
-        f"Write a brief, friendly follow-up email (under 120 words) to {company_name}, "
-        f"a defense contractor we emailed 7+ days ago about CMMC compliance with no response. "
-        f"Reference that CMMC Level 2 is required for continued DoD contract eligibility. "
-        f"Sound human, not spammy. Output ONLY Subject line + email body. "
+        f"Write a brief, friendly follow-up email (under 120 words) to {company_name}. "
+        f"We are {business}, a sign language interpreting agency, and emailed them 7+ days ago "
+        f"offering ASL interpreters (on site and by VRI) with no response. "
+        f"No pressure, guilt or legal threats; say Deaf or hard of hearing, never hearing impaired. "
+        f"Do not invent prices or statistics. "
+        + (f"Close by inviting them to request an interpreter at {booking}. " if booking else "")
+        + f"Sign off as The {business} team. Output ONLY Subject line + email body. "
         + (f"Context: {context}" if context else "")
     )
     try:
+        ensure_relay()
         r = requests.post(
             RELAY_URL,
             json={"model": OLLAMA_DEFAULT, "messages": [{"role": "user", "content": prompt}], "max_tokens": 400},
@@ -174,5 +185,9 @@ def generate_followup(company_name: str, context: str = "") -> str:
 
 
 if __name__ == "__main__":
-    print("Starting Desktop AI Stack MCP server on http://127.0.0.1:7788/mcp ...")
-    mcp.run(transport="streamable-http", host="127.0.0.1", port=7788)
+    if "--stdio" in sys.argv:
+        # On-demand mode: Claude Code launches this process per session.
+        mcp.run(transport="stdio")
+    else:
+        print("Starting Desktop AI Stack MCP server on http://127.0.0.1:7788/mcp ...", file=sys.stderr)
+        mcp.run(transport="streamable-http", host="127.0.0.1", port=7788)

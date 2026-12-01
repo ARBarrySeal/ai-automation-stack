@@ -1,17 +1,21 @@
 """
-leads_pipeline.py — Find real defense contractors via USASpending.gov and generate outreach emails.
+leads_pipeline.py — Find local organizations that are likely to need ASL interpreters
+(hospitals, clinics, schools, courts, law firms...) and write outreach emails for them.
+
+Lead sources:
+  osm     OpenStreetMap (free, no key) — default
+  google  Google Places API (New) — needs GOOGLE_MAPS_API_KEY with "Places API (New)" enabled
 
 Usage:
-  python leads_pipeline.py                                    # DEFAULT_CITY/STATE from .env, NAICS 541512, 5 emails
-  python leads_pipeline.py --naics 336411 --count 3           # aircraft manufacturers
-  python leads_pipeline.py --city "Huntsville" --state AL --naics 541330
-  python leads_pipeline.py --nationwide --naics 541512        # all US, not just CA
-  python leads_pipeline.py --state TX --naics 336411          # specific state
-  python leads_pipeline.py --output leads_apr27.md            # save to file
-  python leads_pipeline.py --push-crm                         # create contacts in HubSpot
-  python leads_pipeline.py --draft-gmail                      # save emails to Gmail Drafts
-  python leads_pipeline.py --push-crm --draft-gmail           # full automation
-  python leads_pipeline.py --list-naics                       # show NAICS codes
+  python leads_pipeline.py                                  # clinics in DEFAULT_CITY / BUSINESS_REGION, 5 emails
+  python leads_pipeline.py --segment hospitals --count 3
+  python leads_pipeline.py --segment schools --area "Chula Vista"
+  python leads_pipeline.py --source google --segment law-firms
+  python leads_pipeline.py --output leads_dec01.md          # also save a Markdown copy
+  python leads_pipeline.py --push-crm                       # create companies in HubSpot
+  python leads_pipeline.py --draft-gmail                    # save emails to Gmail Drafts
+  python leads_pipeline.py --push-crm --draft-gmail         # full automation
+  python leads_pipeline.py --list-segments                  # show segments
 """
 import argparse
 import csv
@@ -19,10 +23,11 @@ import io
 import os
 import sys
 import time
+from urllib.parse import urlparse
 
 import requests
 
-from _env import require as _require, env as _env, VERIFY_SSL, DEFAULT_CITY, DEFAULT_STATE, OUTPUT_DIR
+from _env import env as _env, VERIFY_SSL, DEFAULT_CITY, DEFAULT_STATE, OUTPUT_DIR
 
 if not VERIFY_SSL:
     _orig_request = requests.Session.request
@@ -33,23 +38,44 @@ if not VERIFY_SSL:
 
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
 
-USASPENDING_URL = "https://api.usaspending.gov/api/v2/search/spending_by_award/"
+OVERPASS_URL = "https://overpass-api.de/api/interpreter"
+PLACES_URL = "https://places.googleapis.com/v1/places:searchText"
 N8N_LEADS_URL = "http://localhost:5678/webhook/leads"
 HUBSPOT_BASE = "https://api.hubapi.com"
-HUBSPOT_TOKEN = _require("HUBSPOT_TOKEN")
+HUBSPOT_TOKEN = _env("HUBSPOT_TOKEN", "")
+GOOGLE_MAPS_API_KEY = _env("GOOGLE_MAPS_API_KEY", "")
 WEBHOOK_SECRET = _env("N8N_WEBHOOK_SECRET", "")
+DEFAULT_AREA = DEFAULT_CITY or _env("BUSINESS_REGION", "")
+USER_AGENT = "lead-research-script/1.0"
 
-NAICS_PROFILES = {
-    "541512": ("IT / cybersecurity services", "Systems handling CUI across networks, endpoints, and cloud"),
-    "541330": ("engineering services", "Technical drawings, specs, and R&D data loaded with CUI"),
-    "336411": ("aircraft manufacturing", "Directly in the defense supply chain with export-controlled data"),
-    "336413": ("aircraft parts & aux equipment", "Handle CUI in design and manufacturing data"),
-    "332994": ("small arms & ordnance", "Work in classified and CUI environments daily"),
-    "541715": ("R&D / defense research", "Regularly handle CUI and controlled research data"),
-    "541380": ("testing laboratories", "CUI in test data, reports, and equipment specs"),
-    "541519": ("IT support services", "Manage networks and endpoints that store CUI"),
-    "336992": ("military vehicles", "Defense supply chain with strict ITAR and CUI requirements"),
-    "541611": ("management consulting", "Support DoD programs that require CMMC compliance"),
+# segment -> (label, situation where an interpreter matters, OSM tag filters, Google search text)
+SEGMENTS = {
+    "hospitals": ("hospital", "ER visits, admissions, surgery consults and discharge instructions",
+                  ['["amenity"="hospital"]'], "hospitals"),
+    "clinics": ("medical clinic", "primary care, specialist and follow-up appointments",
+                ['["amenity"="clinic"]', '["amenity"="doctors"]'], "medical clinics"),
+    "dental": ("dental practice", "exams, treatment plans and consent for procedures",
+               ['["amenity"="dentist"]'], "dentists"),
+    "mental-health": ("mental health provider", "therapy sessions, intake assessments and group programs",
+                      ['["healthcare"="psychotherapist"]', '["healthcare"="counselling"]'],
+                      "mental health counseling"),
+    "senior-living": ("senior living / care facility", "care planning meetings, resident activities and family conferences",
+                      ['["social_facility"="nursing_home"]', '["social_facility"="assisted_living"]'],
+                      "assisted living and nursing homes"),
+    "schools": ("school", "IEP meetings, parent-teacher conferences and school events",
+                ['["amenity"="school"]'], "schools"),
+    "colleges": ("college / university", "classes, office hours, advising and campus events",
+                 ['["amenity"="college"]', '["amenity"="university"]'], "colleges and universities"),
+    "courts": ("court", "hearings, mediations and jury service",
+               ['["amenity"="courthouse"]'], "courthouses"),
+    "law-firms": ("law firm", "client consultations, depositions and case preparation",
+                  ['["office"="lawyer"]'], "law firms"),
+    "government": ("government office", "public counters, hearings and community meetings",
+                   ['["office"="government"]'], "government offices"),
+    "nonprofits": ("nonprofit", "client services, trainings and community events",
+                   ['["office"="ngo"]', '["office"="charity"]'], "nonprofit organizations"),
+    "theaters": ("theater / performance venue", "interpreted performances, tours and public events",
+                 ['["amenity"="theatre"]'], "theaters"),
 }
 
 
@@ -60,6 +86,8 @@ def _hs_headers() -> dict:
 
 
 def hubspot_company_exists(name: str) -> bool:
+    if not HUBSPOT_TOKEN:
+        return False
     try:
         r = requests.post(
             f"{HUBSPOT_BASE}/crm/v3/objects/companies/search",
@@ -73,35 +101,38 @@ def hubspot_company_exists(name: str) -> bool:
         )
         if r.ok:
             return r.json().get("total", 0) > 0
+        print(f"  [HubSpot search error] {r.status_code}: {r.text[:150]}", file=sys.stderr)
     except Exception as e:
         print(f"  [HubSpot search error] {e}", file=sys.stderr)
     return False
 
 
-def hubspot_create_company(company: dict, naics: str, city: str, state: str, email_text: str) -> str | None:
-    naics_label, _ = NAICS_PROFILES.get(naics, ("defense", ""))
-    award = company.get("award_amount", 0)
+def hubspot_create_company(org: dict, segment: str, email_text: str) -> str | None:
+    label = SEGMENTS[segment][0]
+    props = {
+        "name": org["name"],
+        "city": org.get("city", ""),
+        "state": org.get("state", ""),
+        "country": "United States",
+        "description": f"Interpreting prospect | {label} | source: {org.get('source', '')}",
+        "hs_lead_status": "NEW",
+    }
+    if org.get("phone"):
+        props["phone"] = org["phone"]
+    if org.get("website"):
+        props["website"] = org["website"]
+        domain = urlparse(org["website"]).netloc.removeprefix("www.")
+        if domain:
+            props["domain"] = domain
     try:
-        r = requests.post(
-            f"{HUBSPOT_BASE}/crm/v3/objects/companies",
-            headers=_hs_headers(),
-            json={"properties": {
-                "name": company["name"],
-                "city": city,
-                "state": state,
-                "country": "United States",
-                "description": f"DoD contractor | NAICS {naics} ({naics_label}) | ${award/1_000_000:.1f}M in awards",
-                "hs_lead_status": "NEW",
-                "annualrevenue": str(int(award)) if award else "",
-            }},
-            timeout=10,
-        )
+        r = requests.post(f"{HUBSPOT_BASE}/crm/v3/objects/companies",
+                          headers=_hs_headers(), json={"properties": props}, timeout=10)
         if not r.ok:
             print(f"  [HubSpot create error] {r.status_code}: {r.text[:150]}", file=sys.stderr)
             return None
         company_id = r.json()["id"]
 
-        note_body = f"CMMC Outreach Email — Generated {time.strftime('%Y-%m-%d')}\n\n{email_text}"
+        note_body = f"Rose SLI Outreach Email — Generated {time.strftime('%Y-%m-%d')}\n\n{email_text}"
         requests.post(
             f"{HUBSPOT_BASE}/crm/v3/objects/notes",
             headers=_hs_headers(),
@@ -128,7 +159,7 @@ def gmail_create_draft(company_name: str, email_text: str) -> str | None:
         from gmail_draft import create_draft
 
         # Parse subject from email text (first line starting with Subject:)
-        subject = f"CMMC Outreach — {company_name}"
+        subject = f"Rose SLI Outreach — {company_name}"
         for line in email_text.split("\n"):
             stripped = line.strip()
             if stripped.lower().startswith("subject:"):
@@ -138,83 +169,99 @@ def gmail_create_draft(company_name: str, email_text: str) -> str | None:
                 subject = stripped[12:].strip()
                 break
 
-        draft_id = create_draft(subject=subject, body=email_text)
-        return draft_id
+        return create_draft(subject=subject, body=email_text)
     except Exception as e:
         print(f"  [Gmail draft error] {e}", file=sys.stderr)
         return None
 
 
-# ── USASpending ───────────────────────────────────────────────────────────────
+# ── Lead sources ──────────────────────────────────────────────────────────────
 
-def fetch_contractors(naics: str, count: int, city: str = "", state: str = "CA", nationwide: bool = False) -> list[dict]:
-    location_filter = []
-    if nationwide:
-        location_filter = [{"country": "USA"}]
-    elif city:
-        location_filter = [{"country": "USA", "state": state, "city": city}]
-    else:
-        location_filter = [{"country": "USA", "state": state}]
-
-    payload = {
-        "filters": {
-            "award_type_codes": ["A", "B", "C", "D"],
-            "agencies": [{"type": "awarding", "tier": "toptier", "name": "Department of Defense"}],
-            "time_period": [{"start_date": "2022-01-01", "end_date": "2025-12-31"}],
-            "naics_codes": {"require": [naics]},
-        },
-        "fields": ["Recipient Name", "Award Amount", "Place of Performance City Name", "Place of Performance State Code"],
-        "page": 1,
-        "limit": count * 4,
-        "sort": "Award Amount",
-        "order": "desc",
-        "subawards": False,
-    }
-    if location_filter:
-        payload["filters"]["recipient_locations"] = location_filter
-
+def fetch_osm(segment: str, area: str, state: str, limit: int) -> list[dict]:
+    """Named organizations of this segment inside `area` (a city or county name) in `state`."""
+    filters = SEGMENTS[segment][2]
+    state_area = f'area["ISO3166-2"="US-{state.upper()}"]->.s;' if state else ""
+    in_state = "(area.s)" if state else ""
+    body = "".join(f'nwr{f}["name"](area.a){in_state};' for f in filters)
+    query = (f'[out:json][timeout:90];{state_area}'
+             f'area["name"="{area}"]["boundary"="administrative"]->.a;'
+             f'({body});out center tags {limit};')
     try:
-        r = requests.post(USASPENDING_URL, json=payload, timeout=20,
-                          headers={"Content-Type": "application/json"})
+        r = requests.post(OVERPASS_URL, data={"data": query}, timeout=120,
+                          headers={"User-Agent": USER_AGENT})
         r.raise_for_status()
-        seen, deduped = set(), []
-        for item in r.json().get("results", []):
-            name = item.get("Recipient Name", "").strip().title()
-            if name and name not in seen:
-                seen.add(name)
-                deduped.append({
-                    "name": name,
-                    "award_amount": item.get("Award Amount", 0),
-                    "city": (item.get("Place of Performance City Name") or city or "").title(),
-                    "state": (item.get("Place of Performance State Code") or state or ""),
-                })
-        return deduped
     except Exception as e:
-        print(f"  [USASpending error] {e}", file=sys.stderr)
+        print(f"  [OpenStreetMap error] {e}", file=sys.stderr)
         return []
+    orgs = []
+    for el in r.json().get("elements", []):
+        t = el.get("tags", {})
+        orgs.append({
+            "name": t["name"].strip(),
+            "website": t.get("website") or t.get("contact:website") or "",
+            "phone": t.get("phone") or t.get("contact:phone") or "",
+            "city": t.get("addr:city", "") or area,
+            "state": t.get("addr:state", "") or state,
+            "source": "OpenStreetMap",
+        })
+    return orgs
+
+
+def fetch_google(segment: str, area: str, state: str, limit: int) -> list[dict]:
+    if not GOOGLE_MAPS_API_KEY:
+        print("  [Google] GOOGLE_MAPS_API_KEY is not set in .env", file=sys.stderr)
+        return []
+    text = f"{SEGMENTS[segment][3]} in {area}, {state}".strip(", ")
+    try:
+        r = requests.post(PLACES_URL, timeout=20, json={"textQuery": text, "pageSize": min(limit, 20)}, headers={
+            "Content-Type": "application/json",
+            "X-Goog-Api-Key": GOOGLE_MAPS_API_KEY,
+            "X-Goog-FieldMask": "places.displayName,places.websiteUri,places.nationalPhoneNumber,places.addressComponents",
+        })
+        if not r.ok:
+            print(f"  [Google error] {r.status_code}: {r.text[:200]}", file=sys.stderr)
+            return []
+    except Exception as e:
+        print(f"  [Google error] {e}", file=sys.stderr)
+        return []
+    orgs = []
+    for p in r.json().get("places", []):
+        comps = {t: c.get("shortText", "") for c in p.get("addressComponents", []) for t in c.get("types", [])}
+        orgs.append({
+            "name": p.get("displayName", {}).get("text", "").strip(),
+            "website": p.get("websiteUri", ""),
+            "phone": p.get("nationalPhoneNumber", ""),
+            "city": comps.get("locality", area),
+            "state": comps.get("administrative_area_level_1", state),
+            "source": "Google Places",
+        })
+    return orgs
+
+
+def fetch_orgs(source: str, segment: str, area: str, state: str, count: int) -> list[dict]:
+    fetch = fetch_google if source == "google" else fetch_osm
+    seen, out = set(), []
+    for org in fetch(segment, area, state, count * 4):
+        key = org["name"].lower()
+        if org["name"] and key not in seen:
+            seen.add(key)
+            out.append(org)
+    # Prefer organizations with a website (easier to find a contact)
+    out.sort(key=lambda o: not o["website"])
+    return out
 
 
 # ── Email generation ──────────────────────────────────────────────────────────
 
-def generate_email(company: dict, naics: str) -> str:
-    naics_label, naics_pain = NAICS_PROFILES.get(naics, ("defense", "work with DoD contracts"))
-    award = company.get("award_amount", 0)
-    award_str = f"~${award/1_000_000:.1f}M in recent DoD contract awards" if award > 0 else "active DoD contracts"
-    city = company.get("city", "")
-    state = company.get("state", "")
-    location = f"{city}, {state}" if city else state
-
-    notes = (
-        f"NAICS {naics} ({naics_label}). Company has {award_str}. "
-        f"Based in {location}. Pain point: {naics_pain}. "
-        f"CMMC Level 2 required for continued contract eligibility."
-    )
+def generate_email(org: dict, segment: str) -> str:
+    label, situation, _, _ = SEGMENTS[segment]
+    location = ", ".join(x for x in (org.get("city"), org.get("state")) if x)
+    notes = (f"This is a {label} in {location}. Situations where they may need an interpreter: {situation}."
+             + (f" Website: {org['website']}." if org.get("website") else ""))
     try:
         headers = {"X-Webhook-Token": WEBHOOK_SECRET} if WEBHOOK_SECRET else {}
-        r = requests.post(N8N_LEADS_URL,
-                          json={"company": company["name"], "naics": naics, "notes": notes},
-                          headers=headers,
-                          timeout=180)
+        r = requests.post(N8N_LEADS_URL, json={"company": org["name"], "notes": notes},
+                          headers=headers, timeout=180)
         r.raise_for_status()
         return r.text.strip()
     except Exception as e:
@@ -223,92 +270,83 @@ def generate_email(company: dict, naics: str) -> str:
 
 # ── Pipeline ──────────────────────────────────────────────────────────────────
 
-def run_pipeline(city: str, state: str, naics: str, count: int,
-                 output_file: str | None, push_crm: bool, draft_gmail: bool, nationwide: bool):
-    naics_label, _ = NAICS_PROFILES.get(naics, ("defense", ""))
-    location_desc = "Nationwide" if nationwide else (f"{city}, {state}" if city else state)
+def run_pipeline(source: str, segment: str, area: str, state: str, count: int,
+                 output_file: str | None, push_crm: bool, draft_gmail: bool):
+    label = SEGMENTS[segment][0]
+    location_desc = ", ".join(x for x in (area, state) if x)
 
     print(f"\n{'='*60}")
-    print(f"CMMC LEAD GENERATION PIPELINE")
-    print(f"  Location: {location_desc}")
-    print(f"  Industry: NAICS {naics} — {naics_label}")
+    print("INTERPRETING LEAD PIPELINE")
+    print(f"  Area:     {location_desc}")
+    print(f"  Segment:  {segment} ({label})")
+    print(f"  Source:   {source}")
     print(f"  Target:   {count} outreach emails")
-    print(f"  HubSpot:  {'push new leads' if push_crm else 'dedup only'}")
+    print(f"  HubSpot:  {'push new leads' if push_crm else ('dedup only' if HUBSPOT_TOKEN else 'off (no HUBSPOT_TOKEN)')}")
     print(f"  Gmail:    {'save to Drafts' if draft_gmail else 'off'}")
     print(f"{'='*60}\n")
 
-    print("Querying USASpending.gov...")
-    all_companies = fetch_contractors(naics, count, city=city, state=state, nationwide=nationwide)
-    if not all_companies:
-        print("No companies found. Try different --city, --state, --naics, or --nationwide.")
+    if push_crm and not HUBSPOT_TOKEN:
+        print("--push-crm needs HUBSPOT_TOKEN in .env.")
         return
 
-    # Dedup against HubSpot
-    print(f"Checking {min(len(all_companies), count*2)} candidates against HubSpot CRM...")
-    new_companies, skipped = [], []
-    for co in all_companies:
-        if len(new_companies) >= count:
+    print(f"Searching {source} for {label}s in {location_desc}...")
+    candidates = fetch_orgs(source, segment, area, state, count)
+    if not candidates:
+        print("No organizations found. Try a different --area, --segment or --source.")
+        return
+
+    new_orgs, skipped = [], []
+    for org in candidates:
+        if len(new_orgs) >= count:
             break
-        if hubspot_company_exists(co["name"]):
-            skipped.append(co["name"])
-        else:
-            new_companies.append(co)
+        (skipped if hubspot_company_exists(org["name"]) else new_orgs).append(org)
 
     if skipped:
-        print(f"  Skipped {len(skipped)} already in CRM: {', '.join(skipped[:3])}{'...' if len(skipped)>3 else ''}")
-    if not new_companies:
-        print("All candidates already in HubSpot. Try --naics or a different location.")
+        print(f"  Skipped {len(skipped)} already in CRM: {', '.join(o['name'] for o in skipped[:3])}{'...' if len(skipped) > 3 else ''}")
+    if not new_orgs:
+        print("All candidates are already in HubSpot. Try another --segment or --area.")
         return
 
-    companies = new_companies[:count]
-    print(f"\nNew prospects ({len(companies)}):\n")
-    for co in companies:
-        print(f"  {co['name']:<45} ${co.get('award_amount',0)/1_000_000:.1f}M  {co.get('city','')}, {co.get('state','')}")
+    print(f"\nNew prospects ({len(new_orgs)}):\n")
+    for org in new_orgs:
+        print(f"  {org['name']:<50} {org.get('city', '')}  {org.get('website', '')}")
     print()
 
     output_lines = [
-        f"# CMMC Outreach Batch — {location_desc} | NAICS {naics}",
-        f"**{naics_label}** | Generated {time.strftime('%Y-%m-%d %H:%M')}",
+        f"# Rose SLI Outreach Batch — {label} | {location_desc}",
+        f"Source: {source} | Generated {time.strftime('%Y-%m-%d %H:%M')}",
         "",
     ]
+    crm_ids, draft_ids = {}, {}
 
-    crm_results, draft_results = [], []
+    for i, org in enumerate(new_orgs):
+        print(f"[{i+1}/{len(new_orgs)}] {org['name']}...", end="", flush=True)
+        email = generate_email(org, segment)
+        failed = email.startswith("[Email generation failed")
+        print(" email✗" if failed else " email✓", end="", flush=True)
 
-    for i, co in enumerate(companies):
-        print(f"[{i+1}/{len(companies)}] {co['name']}...", end="", flush=True)
-        email = generate_email(co, naics)
-        print(" email✓", end="", flush=True)
+        if push_crm and not failed:
+            crm_ids[org["name"]] = hubspot_create_company(org, segment, email)
+            print(f" crm✓({crm_ids[org['name']]})" if crm_ids[org["name"]] else " crm✗", end="", flush=True)
 
-        if push_crm:
-            hs_id = hubspot_create_company(co, naics, co.get("city", city), co.get("state", state), email)
-            crm_results.append((co["name"], hs_id))
-            print(f" crm✓({hs_id})" if hs_id else " crm✗", end="", flush=True)
-
-        if draft_gmail:
-            draft_id = gmail_create_draft(co["name"], email)
-            draft_results.append((co["name"], draft_id))
-            print(f" draft✓" if draft_id else " draft✗", end="", flush=True)
-
+        if draft_gmail and not failed:
+            draft_ids[org["name"]] = gmail_create_draft(org["name"], email)
+            print(" draft✓" if draft_ids[org["name"]] else " draft✗", end="", flush=True)
         print()
 
-        amt = co.get("award_amount", 0)
         output_lines += [
             "---",
-            f"## {i+1}. {co['name']}",
-            f"**DoD awards:** ${amt/1_000_000:.1f}M | **NAICS:** {naics} | **Location:** {co.get('city','')}, {co.get('state','')}",
+            f"## {i+1}. {org['name']}",
+            f"**Type:** {label} | **Location:** {org.get('city', '')}, {org.get('state', '')}"
+            f" | **Website:** {org.get('website') or 'n/a'} | **Phone:** {org.get('phone') or 'n/a'}",
             "",
             email,
             "",
         ]
-        if i < len(companies) - 1:
-            time.sleep(1)
 
-    output_lines.append(f"\n*{len(companies)} emails generated*")
+    output_lines.append(f"\n*{len(new_orgs)} emails generated*")
     output_text = "\n".join(output_lines)
-
-    print(f"\n{'='*60}")
-    print(output_text)
-    print(f"{'='*60}")
+    print(f"\n{'='*60}\n{output_text}\n{'='*60}")
 
     if output_file:
         with open(output_file, "w", encoding="utf-8") as f:
@@ -319,56 +357,45 @@ def run_pipeline(city: str, state: str, naics: str, count: int,
     csv_path = csv_base + ".csv"
     with open(csv_path, "w", newline="", encoding="utf-8") as csvf:
         writer = csv.writer(csvf)
-        writer.writerow(["Company", "DoD_Awards_M", "NAICS", "Industry", "City", "State", "Source", "HubSpot_ID", "Gmail_Draft_ID"])
-        for co in companies:
-            hs_id = next((hid for name, hid in crm_results if name == co["name"]), "") if push_crm else ""
-            gid = next((gid for name, gid in draft_results if name == co["name"]), "") if draft_gmail else ""
-            writer.writerow([
-                co["name"], f"{co.get('award_amount',0)/1_000_000:.1f}",
-                naics, naics_label, co.get("city", city), co.get("state", state),
-                "USASpending.gov", hs_id or "", gid or "",
-            ])
+        writer.writerow(["Organization", "Segment", "City", "State", "Website", "Phone", "Source", "HubSpot_ID", "Gmail_Draft_ID"])
+        for org in new_orgs:
+            writer.writerow([org["name"], segment, org.get("city", ""), org.get("state", ""), org.get("website", ""),
+                             org.get("phone", ""), org.get("source", ""), crm_ids.get(org["name"]) or "",
+                             draft_ids.get(org["name"]) or ""])
     print(f"CSV:   {csv_path}")
 
     if draft_gmail:
-        drafted = sum(1 for _, gid in draft_results if gid)
-        print(f"Gmail: {drafted}/{len(draft_results)} drafts saved → check Gmail Drafts folder")
+        print(f"Gmail: {sum(1 for d in draft_ids.values() if d)}/{len(draft_ids)} drafts saved → check Gmail Drafts folder")
 
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Find real DoD contractors, generate CMMC outreach emails",
+        description="Find organizations likely to need ASL interpreters and write outreach emails",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=__doc__,
     )
-    parser.add_argument("--city", default=DEFAULT_CITY, help="City to search (default: DEFAULT_CITY in .env; blank = whole state)")
+    parser.add_argument("--segment", default="clinics", choices=list(SEGMENTS), help="Kind of organization (default: clinics)")
+    parser.add_argument("--area", default=DEFAULT_AREA, help="City or county name (default: DEFAULT_CITY or BUSINESS_REGION in .env)")
     parser.add_argument("--state", default=DEFAULT_STATE, help="State abbreviation (default: DEFAULT_STATE in .env)")
-    parser.add_argument("--nationwide", action="store_true", help="Search all US, not just one state")
-    parser.add_argument("--naics", default="541512", choices=list(NAICS_PROFILES.keys()),
-                        help="NAICS code (default: 541512 IT/cyber)")
+    parser.add_argument("--source", default="osm", choices=["osm", "google"], help="Lead source (default: osm)")
     parser.add_argument("--count", type=int, default=5, help="Number of emails (default: 5)")
-    parser.add_argument("--output", default="", help="Save output to .md file")
+    parser.add_argument("--output", default="", help="Also save output to a .md file")
     parser.add_argument("--push-crm", action="store_true", help="Create companies in HubSpot")
     parser.add_argument("--draft-gmail", action="store_true", help="Save emails to Gmail Drafts")
-    parser.add_argument("--list-naics", action="store_true", help="List NAICS codes and exit")
+    parser.add_argument("--list-segments", action="store_true", help="List segments and exit")
     args = parser.parse_args()
 
-    if args.list_naics:
-        print("\nAvailable NAICS codes:\n")
-        for code, (label, pain) in NAICS_PROFILES.items():
-            print(f"  {code}  {label}\n         {pain}\n")
+    if args.list_segments:
+        print("\nSegments:\n")
+        for key, (label, situation, _, _) in SEGMENTS.items():
+            print(f"  {key:<14} {label}\n                 {situation}\n")
         return
+    if not args.area:
+        parser.error("no --area given and DEFAULT_CITY / BUSINESS_REGION are empty in .env")
 
-    run_pipeline(
-        city=args.city if not args.nationwide else "",
-        state=args.state,
-        naics=args.naics,
-        count=args.count,
-        output_file=args.output or None,
-        push_crm=args.push_crm,
-        draft_gmail=args.draft_gmail,
-        nationwide=args.nationwide,
-    )
+    run_pipeline(source=args.source, segment=args.segment, area=args.area, state=args.state,
+                 count=args.count, output_file=args.output or None,
+                 push_crm=args.push_crm, draft_gmail=args.draft_gmail)
 
 
 if __name__ == "__main__":

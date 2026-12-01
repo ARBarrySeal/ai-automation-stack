@@ -129,7 +129,10 @@ if (-not $SkipClaude) {
         foreach ($p in "chrome-devtools-mcp", "code-review") {
             claude plugin install "$p@claude-plugins-official" 2>$null
         }
-        claude mcp add --scope user --transport http pipeline-desktop http://localhost:7788/mcp 2>$null
+        # On demand: Claude Code launches the desktop tools server itself (stdio).
+        $venvPy = Join-Path $PSScriptRoot ".venv\Scripts\python.exe"
+        $mcpSrv = Join-Path $PSScriptRoot "scripts\pipeline_mcp_server.py"
+        claude mcp add --scope user pipeline-desktop -- $venvPy $mcpSrv --stdio 2>$null
     } else {
         Write-Warning "Open a new terminal and re-run with -SkipDocker to finish the Claude Code plugins."
     }
