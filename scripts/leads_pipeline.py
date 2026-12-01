@@ -185,6 +185,13 @@ def _clean(value, max_len: int = 120) -> str:
     return re.sub(r"\s+", " ", text).strip()[:max_len]
 
 
+def _csv_safe(value) -> str:
+    """Stop spreadsheet apps from running a cell as a formula (=, +, -, @, tab, CR).
+    The leading apostrophe makes Excel/Sheets show the value as plain text."""
+    text = str(value or "")
+    return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
+
+
 def _clean_url(value) -> str:
     url = _clean(value, 200)
     return url if re.match(r"^https?://[^\s\"'<>]+$", url, re.I) else ""
@@ -377,9 +384,10 @@ def run_pipeline(source: str, segment: str, area: str, state: str, count: int,
         writer = csv.writer(csvf)
         writer.writerow(["Organization", "Segment", "City", "State", "Website", "Phone", "Source", "HubSpot_ID", "Gmail_Draft_ID"])
         for org in new_orgs:
-            writer.writerow([org["name"], segment, org.get("city", ""), org.get("state", ""), org.get("website", ""),
-                             org.get("phone", ""), org.get("source", ""), crm_ids.get(org["name"]) or "",
-                             draft_ids.get(org["name"]) or ""])
+            writer.writerow([_csv_safe(v) for v in (
+                org["name"], segment, org.get("city", ""), org.get("state", ""), org.get("website", ""),
+                org.get("phone", ""), org.get("source", ""), crm_ids.get(org["name"]) or "",
+                draft_ids.get(org["name"]) or "")])
     print(f"CSV:   {csv_path}")
 
     if draft_gmail:
