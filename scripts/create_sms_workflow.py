@@ -4,8 +4,8 @@ Send one contact or a list; each gets a short AI-written text after a networking
 event, signed with SENDER_NAME / BUSINESS_NAME and your booking link.
 Twilio trial accounts can only text numbers you have verified in the console.
 """
-import requests, json
-from _env import require, env, SENDER_NAME, BUSINESS_NAME, CALENDLY_URL
+import requests
+from _env import BUSINESS_NAME, CALENDLY_URL, SENDER_NAME, require
 
 N8N = 'http://localhost:5678/api/v1'
 KEY = require('N8N_API_KEY')
@@ -149,6 +149,6 @@ for w in r2.json().get('data', []):
     print(f'  [{status}] {w["name"]}')
 
 print(f'\nTwilio number: {FROM_NUMBER}')
-print(f'Webhook: POST http://localhost:5678/webhook/sms-followup')
+print('Webhook: POST http://localhost:5678/webhook/sms-followup')
 print('Single: { "phone": "+15555550100", "name": "Alex", "context": "met at the industry lunch" }')
 print('Bulk:   { "contacts": [{ "phone": "...", "name": "...", "context": "..." }] }')

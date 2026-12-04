@@ -7,16 +7,14 @@ If you get an auth error, run once to re-authorize:
 """
 import base64
 import json
-import os
-from pathlib import Path
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
+from pathlib import Path
 
-from google.oauth2.credentials import Credentials
+from _env import SENDER_EMAIL, env
 from google.auth.transport.requests import Request
+from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
-
-from _env import env, SENDER_EMAIL
 
 CREDS_DIR = Path(env("GMAIL_CREDENTIALS_DIR", "~/.gmail-mcp")).expanduser()
 CREDS_PATH = CREDS_DIR / "credentials.json"

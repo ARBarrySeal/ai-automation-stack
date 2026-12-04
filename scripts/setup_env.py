@@ -42,18 +42,18 @@ def main() -> None:
     text = ENV.read_text(encoding="utf-8")
 
     def get(key: str) -> str:
-        m = re.search(rf"^{key}=(.*)$", text, re.M)
+        m = re.search(rf"^{key}=(.*)$", text, re.MULTILINE)
         return m.group(1).strip() if m else ""
 
     def put(key: str, value: str) -> None:
         nonlocal text
-        if re.search(rf"^{key}=", text, re.M):
-            text = re.sub(rf"^{key}=.*$", lambda _: f"{key}={value}", text, flags=re.M)
+        if re.search(rf"^{key}=", text, re.MULTILINE):
+            text = re.sub(rf"^{key}=.*$", lambda _: f"{key}={value}", text, flags=re.MULTILINE)
         else:
             text += f"\n{key}={value}\n"
 
     generated = 0
-    for m in re.finditer(r"^([A-Z0-9_]+)=auto\s*$", text, re.M):
+    for m in re.finditer(r"^([A-Z0-9_]+)=auto\s*$", text, re.MULTILINE):
         put(m.group(1), secrets.token_urlsafe(32))
         generated += 1
 

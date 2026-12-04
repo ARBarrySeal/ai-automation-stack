@@ -7,10 +7,15 @@ Creates: a knowledge base from every file in knowledge/, model presets, and
 imports every n8n workflow in n8n/. Sign-in uses OWUI_EMAIL / OWUI_PASSWORD
 from .env.
 """
-import os, sys, json, time, glob, requests
+import glob
+import json
+import os
+import sys
+
+import requests
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "scripts"))
-from _env import require, env, BUSINESS_NAME, BUSINESS_REGION, ROOT  # noqa: E402
+from _env import BUSINESS_NAME, BUSINESS_REGION, ROOT, env, require
 
 EMAIL = require("OWUI_EMAIL")
 PASSWORD = require("OWUI_PASSWORD")
@@ -93,7 +98,7 @@ def create_knowledge_base():
             continue
         file_id = upload_r.json().get("id")
         if not file_id:
-            print(f"  ERROR: no file id in response")
+            print("  ERROR: no file id in response")
             continue
 
         # Add to knowledge base (slow — embedding generation takes 60-120s)

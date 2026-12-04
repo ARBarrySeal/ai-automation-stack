@@ -9,11 +9,12 @@ Usage:
   smart "outreach to Example Defense" --role leads --webhook
 """
 import argparse
+import io
 import os
 import sys
-import io
+
 import requests
-from _env import env, BUSINESS_NAME, BUSINESS_REGION
+from _env import BUSINESS_NAME, BUSINESS_REGION, env
 
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
 

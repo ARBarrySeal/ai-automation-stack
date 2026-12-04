@@ -23,7 +23,7 @@ ROOT = HERE.parent
 
 # Load .env via shared loader.
 sys.path.insert(0, str(ROOT / "scripts"))
-import _env  # noqa: E402,F401 — populates os.environ
+import _env  # noqa: F401 — populates os.environ
 
 EXAMPLE = HERE / "config.example.json"
 TEMPLATE = HERE / "config.json"

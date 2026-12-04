@@ -21,8 +21,9 @@ import sys
 import time
 
 import requests
-
-from _env import require as _require, env as _env, VERIFY_SSL, DEFAULT_CITY, DEFAULT_STATE, OUTPUT_DIR
+from _env import DEFAULT_CITY, DEFAULT_STATE, OUTPUT_DIR, VERIFY_SSL
+from _env import env as _env
+from _env import require as _require
 
 if not VERIFY_SSL:
     _orig_request = requests.Session.request
@@ -229,7 +230,7 @@ def run_pipeline(city: str, state: str, naics: str, count: int,
     location_desc = "Nationwide" if nationwide else (f"{city}, {state}" if city else state)
 
     print(f"\n{'='*60}")
-    print(f"CMMC LEAD GENERATION PIPELINE")
+    print("CMMC LEAD GENERATION PIPELINE")
     print(f"  Location: {location_desc}")
     print(f"  Industry: NAICS {naics} — {naics_label}")
     print(f"  Target:   {count} outreach emails")
@@ -287,7 +288,7 @@ def run_pipeline(city: str, state: str, naics: str, count: int,
         if draft_gmail:
             draft_id = gmail_create_draft(co["name"], email)
             draft_results.append((co["name"], draft_id))
-            print(f" draft✓" if draft_id else " draft✗", end="", flush=True)
+            print(" draft✓" if draft_id else " draft✗", end="", flush=True)
 
         print()
 

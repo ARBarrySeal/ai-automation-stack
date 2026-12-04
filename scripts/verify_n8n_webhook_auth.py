@@ -15,14 +15,13 @@ docs/n8n-webhook-auth-setup.md).
 from __future__ import annotations
 
 import json
+import os
 import sys
+import urllib.error
+import urllib.request
 from typing import Any
 
-import urllib.request
-import urllib.error
-
 import _env  # noqa: F401 — loads .env
-import os
 
 SECRET = os.environ.get("N8N_WEBHOOK_SECRET", "")
 BASE = "http://localhost:5678/webhook"
@@ -70,10 +69,10 @@ def main() -> int:
         marker = "OK " if unauth_ok and auth_ok else "FAIL"
         print(f"  [{marker}] /{path:<14}  without_secret={unauth_code}  with_secret={auth_code}")
         if not unauth_ok:
-            print(f"         ^ UNAUTHENTICATED ACCEPTED — add verify-secret node (see docs/n8n-webhook-auth-setup.md)")
+            print("         ^ UNAUTHENTICATED ACCEPTED — add verify-secret node (see docs/n8n-webhook-auth-setup.md)")
             failures += 1
         if not auth_ok and unauth_ok:
-            print(f"         ^ authenticated call also failed — workflow may be inactive or test payload invalid")
+            print("         ^ authenticated call also failed — workflow may be inactive or test payload invalid")
 
     return 1 if failures else 0
 

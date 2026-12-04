@@ -2,6 +2,7 @@
 Run at startup or manually: python warmup.py
 """
 import time
+
 import requests
 
 OLLAMA = "http://localhost:11434/api/generate"

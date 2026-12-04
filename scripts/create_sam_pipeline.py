@@ -1,4 +1,4 @@
-import requests, json
+import requests
 from _env import require
 
 N8N_BASE = "http://localhost:5678/api/v1"

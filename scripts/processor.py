@@ -4,8 +4,8 @@ Reads files, calls Ollama with role-specific compression prompt,
 returns a structured brief ready for claude_relay.
 """
 import os
-import requests
 
+import requests
 from _env import BUSINESS_NAME, BUSINESS_REGION
 
 OLLAMA_URL = "http://localhost:11434/api/generate"

@@ -7,11 +7,12 @@ Re-runnable: companies that already have a domain set in HubSpot are skipped.
 
 Runtime: ~2.5s per company (1.2s sleep for the Apollo free-plan rate limit).
 """
-import requests
-import time
 import csv
 import os
-from _env import require, VERIFY_SSL, OUTPUT_DIR
+import time
+
+import requests
+from _env import OUTPUT_DIR, VERIFY_SSL, require
 
 VERIFY = VERIFY_SSL
 

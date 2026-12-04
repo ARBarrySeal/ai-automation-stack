@@ -3,10 +3,11 @@ SAM.gov Opportunities scraper — pulls open DOD solicitations relevant to CMMC.
 Filters for CMMC-relevant NAICS codes, active solicitations, posted in last 90 days,
 with place of performance in SAM_TARGET_STATES (default: DEFAULT_STATE).
 """
-import requests, json, csv, os
+import csv
 from datetime import datetime, timedelta
-from _env import require, env, VERIFY_SSL, DEFAULT_STATE, OUTPUT_DIR
 
+import requests
+from _env import DEFAULT_STATE, OUTPUT_DIR, VERIFY_SSL, env, require
 
 API_KEY = require("SAM_GOV_API_KEY")
 BASE_URL = "https://api.sam.gov/opportunities/v2/search"

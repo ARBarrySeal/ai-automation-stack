@@ -15,13 +15,12 @@ import json
 import os
 import time
 import uuid
+
+import _env  # noqa: F401 — loads .env into os.environ on import
 import httpx
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
-from typing import Optional
-
-import _env  # noqa: F401 — loads .env into os.environ on import
 
 app = FastAPI(title="Claude Relay", version="3.0")
 
@@ -45,8 +44,8 @@ class ChatMessage(BaseModel):
 class ChatRequest(BaseModel):
     model: str = OLLAMA_DEFAULT_MODEL
     messages: list[ChatMessage]
-    temperature: Optional[float] = None
-    max_tokens: Optional[int] = 2048
+    temperature: float | None = None
+    max_tokens: int | None = 2048
     stream: bool = False
 
 

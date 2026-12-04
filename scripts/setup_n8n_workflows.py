@@ -2,7 +2,10 @@
 setup_n8n_workflows.py — creates 3 Ollama->Claude workflows in n8n.
 Uses Code nodes (JS) with string concatenation (no template literal issues).
 """
-import sys, time, requests, json
+import sys
+import time
+
+import requests
 from _env import require
 
 N8N_BASE = "http://localhost:5678/api/v1"

@@ -22,13 +22,11 @@ put an authenticating proxy in front of it.
 import os
 import subprocess
 import sys
-import time
 
 import httpx
 import requests
-from fastmcp import FastMCP
-
 from _env import DEFAULT_CITY, DEFAULT_STATE  # also loads .env
+from fastmcp import FastMCP
 
 RELAY_URL = "http://localhost:7777/v1/chat/completions"
 OLLAMA_DEFAULT = "qwen2.5:14b"
