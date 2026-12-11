@@ -2,19 +2,19 @@
 smart — direct-to-Claude CLI for your business.
 
 Usage:
-  smart "draft a CMMC proposal for Acme Corp"
-  smart "analyze this gap assessment" --file report.pdf
-  smart "write outreach to Example Defense" --role leads
-  smart "what are the top gaps?" --paste --role cmmc
-  smart "outreach to Example Defense" --role leads --webhook
+  smart "draft an interpreting services proposal for Example Clinic" --role proposal
+  smart "summarize this RFP" --file rfp.pdf --role analyst
+  smart "write outreach to Example School District" --role leads
+  smart "what does a hospital owe a Deaf patient?" --paste --role access
+  smart "Example Clinic" --role leads --webhook
 """
 import argparse
-import io
 import os
 import sys
-
+import io
 import requests
-from _env import BUSINESS_NAME, BUSINESS_REGION, env
+from _env import env, BUSINESS_NAME, BUSINESS_REGION
+from _relay import ensure_relay
 
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
 
@@ -22,7 +22,7 @@ RELAY_URL = "http://localhost:7777/v1/chat/completions"
 N8N_BASE = "http://localhost:5678/webhook"
 WEBHOOK_SECRET = env("N8N_WEBHOOK_SECRET", "")
 CLAUDE_MODEL = env("CLAUDE_MODEL", "claude-sonnet-5-5")
-FIRM = f"{BUSINESS_NAME}, a CMMC consulting firm in {BUSINESS_REGION}"
+FIRM = f"{BUSINESS_NAME}, a sign language interpreting agency serving {BUSINESS_REGION}"
 
 SYSTEM_PROMPTS = {
     "general": (
@@ -30,32 +30,36 @@ SYSTEM_PROMPTS = {
         "Answer clearly and concisely. Be direct and actionable."
     ),
     "leads": (
-        f"You are a B2B sales email writer for {FIRM}. "
-        "Write concise, professional cold outreach emails to defense contractors who need CMMC Level 2 compliance help. "
-        "Keep emails under 200 words. Lead with a specific pain point. "
-        "End with a soft CTA for a free gap assessment. Sound human, not like marketing copy."
+        f"You write outreach emails for {FIRM}. "
+        "Readers are organizations that may need ASL interpreters: hospitals, clinics, schools, courts, "
+        "law firms, employers, government offices. Keep emails under 180 words. Open with one concrete "
+        "situation where a qualified interpreter matters for them. No fear tactics or legal threats; say "
+        "Deaf or hard of hearing, never hearing impaired. Do not invent prices, statistics or clients. "
+        "End with a low-pressure ask to keep us on file. Sound human, not like marketing copy."
     ),
     "proposal": (
-        f"You are a proposal writer for {BUSINESS_NAME}. Write professional CMMC compliance consulting proposals. "
-        "Structure: Executive Summary, Scope of Work, Our Approach, Timeline, Investment. "
-        "Be specific about deliverables. Tone: expert, confident, partner-oriented."
+        f"You are a proposal writer for {BUSINESS_NAME}, a sign language interpreting agency. "
+        "Write interpreting services proposals. Structure: Summary, Services (on-site ASL, VRI, "
+        "Deaf/CDI interpreters, DeafBlind/ProTactile, CART), Scheduling and Response, Interpreter "
+        "Qualifications, Rates. Use [RATE] placeholders unless rates are given. Never invent guarantees. "
+        "Tone: expert, warm, partner-oriented."
     ),
     "analyst": (
         f"You are a business data analyst for {BUSINESS_NAME}. "
         "Strip all filler. Keep only decision-relevant data. Lead with the recommendation. "
         "Use bullet points. Be concise."
     ),
-    "cmmc": (
-        "You are a CMMC Level 2 compliance expert. Reference specific NIST SP 800-171 Rev 2 control IDs "
-        "(e.g., IA.3.083, SC.3.177) where relevant. Use plain business language. "
-        "Map findings to cost, risk, and timeline. Target $5M-$50M DOD subcontractors."
+    "access": (
+        "You are a communication-access specialist. Explain interpreter and captioning obligations "
+        "under ADA Title II/III, Section 504 and ACA Section 1557 in plain business language, with "
+        "practical next steps. Note that this is general information, not legal advice."
     ),
 }
 
 WEBHOOK_ROUTES = {
     "leads": ("leads", lambda task, ctx: {"company": task, "notes": ctx}),
     "proposal": ("proposal", lambda task, ctx: {"client": task, "notes": ctx}),
-    "cmmc": ("analyze", lambda task, ctx: {"question": task, "text": ctx}),
+    "access": ("analyze", lambda task, ctx: {"question": task, "text": ctx}),
 }
 
 
@@ -92,6 +96,7 @@ def read_file(path: str) -> str:
 
 
 def call_claude(system: str, user: str) -> str:
+    ensure_relay()
     r = requests.post(
         RELAY_URL,
         json={

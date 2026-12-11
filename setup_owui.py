@@ -32,7 +32,7 @@ def check_auth():
     r = requests.post(
         f"{BASE}/api/v1/auths/signin",
         json={"email": EMAIL, "password": PASSWORD},
-        timeout=10,
+        timeout=60,
     )
     if not r.ok or not r.json().get("token"):
         print(f"ERROR: Sign-in failed ({r.status_code}): {r.text[:100]}")
@@ -45,7 +45,7 @@ def check_auth():
 def create_knowledge_base():
     print("\n--- Knowledge Base ---")
     # Check existing
-    r = requests.get(f"{BASE}/api/v1/knowledge/", headers=HEADERS, timeout=10)
+    r = requests.get(f"{BASE}/api/v1/knowledge/", headers=HEADERS, timeout=60)
     items = r.json().get("items", []) if r.ok else []
     existing = {k.get("name"): k.get("id") for k in items}
 
@@ -61,7 +61,7 @@ def create_knowledge_base():
                 "description": f"Reference documents for {BUSINESS_NAME} (from the knowledge/ folder)",
                 "data": {},
             },
-            timeout=10,
+            timeout=60,
         )
         if not r.ok:
             print(f"ERROR creating knowledge base: {r.status_code} {r.text[:100]}")
@@ -121,24 +121,25 @@ def create_model_presets(kb_id):
 
     presets = [
         {
-            "id": "cmmc-assistant",
-            "name": "CMMC Compliance Assistant",
+            "id": "interpreting-assistant",
+            "name": "Interpreting Services Assistant",
             "base_model_id": "qwen2.5:14b",
             "params": {
                 "system": (
-                    f"You are a CMMC compliance expert for {BUSINESS_NAME}, a CMMC consulting firm in {BUSINESS_REGION}. "
-                    "You help DOD subcontractors understand and achieve CMMC Level 1 and Level 2 compliance.\n\n"
-                    "Services we offer (edit to match yours):\n"
-                    "- CMMC gap assessments and remediation\n"
-                    "- Shared Responsibility Matrix (SRM) preparation\n"
-                    "- vCISO retainer\n\n"
-                    "Always frame answers in business terms (cost, timeline, risk), not NIST jargon. "
-                    f"Target clients are small-to-mid DOD subcontractors in {BUSINESS_REGION}."
+                    f"You are the assistant for {BUSINESS_NAME}, a sign language interpreting agency in {BUSINESS_REGION}. "
+                    "You help staff answer client questions, write quotes and emails, and explain communication-access duties.\n\n"
+                    "Services (edit to match yours):\n"
+                    "- On-site ASL interpreting (medical, legal, education, business, events)\n"
+                    "- Video remote interpreting (VRI)\n"
+                    "- Deaf interpreters (CDI) and team interpreting for long or complex assignments\n\n"
+                    "Explain ADA, Section 504 and Section 1557 duties in plain business terms. "
+                    "Never give legal advice or quote rates; leave rates as [RATE] for staff to fill in. "
+                    "Point new requests to rosesli.com/request."
                 ),
                 "temperature": 0.3,
             },
             "meta": {
-                "description": "CMMC compliance expert + full knowledge base + all tools",
+                "description": "Rose SLI assistant + knowledge base + all tools",
                 "knowledge": [kb_id] if kb_id else [],
             },
         },
@@ -148,18 +149,20 @@ def create_model_presets(kb_id):
             "base_model_id": "qwen2.5:14b",
             "params": {
                 "system": (
-                    f"You are a B2B lead generation specialist for {BUSINESS_NAME} in {BUSINESS_REGION}. "
-                    "Your job is to find, qualify, and help engage DOD subcontractor prospects for CMMC compliance services.\n\n"
-                    "Use the SAM.gov and HubSpot tools to:\n"
-                    "1. Search SAM.gov for active registered contractors by NAICS code and city\n"
-                    "2. Check HubSpot to avoid duplicates before adding new contacts\n"
-                    "3. Create HubSpot contacts for qualified prospects\n"
-                    "4. Draft outreach emails tailored to the prospect's CMMC deadlines\n\n"
-                    "Best NAICS codes for CMMC prospects: 541512 (IT), 541330 (Engineering), 336611 (Shipbuilding), 236220 (Construction)."
+                    f"You are a B2B lead generation specialist for {BUSINESS_NAME}, a sign language interpreting agency in {BUSINESS_REGION}. "
+                    "Your job is to find organizations that need interpreters and help engage them.\n\n"
+                    "Good prospects: hospitals, clinics, dental and mental-health practices, senior living, schools, "
+                    "colleges, courts, law firms, government offices, nonprofits and theaters.\n\n"
+                    "Use the web search (Tavily, Firecrawl) and HubSpot tools to:\n"
+                    "1. Research a prospect's website for a contact person and any accessibility page\n"
+                    "2. Check HubSpot to avoid duplicates before adding new companies or contacts\n"
+                    "3. Draft short, warm outreach emails that mention their ADA/504 duty to provide "
+                    "interpreters and link to rosesli.com/request\n"
+                    "Never invent contact names or email addresses."
                 ),
                 "temperature": 0.4,
             },
-            "meta": {"description": "SAM.gov prospect finder + HubSpot CRM integration"},
+            "meta": {"description": "Finds and researches interpreting prospects + HubSpot"},
         },
         {
             "id": "quick-research",
@@ -177,21 +180,22 @@ def create_model_presets(kb_id):
         {
             "id": "analyst",
             "name": "Business Analyst",
-            "base_model_id": "phi4",
+            "base_model_id": "qwen2.5:14b",
             "params": {
                 "system": (
-                    f"You are a sharp business analyst for {BUSINESS_NAME}. You excel at reasoning through "
-                    "complex problems, drafting proposals, and analyzing business data. "
-                    "You have access to Google Sheets, PostgreSQL, and file system tools. "
+                    f"You are a sharp business analyst for {BUSINESS_NAME}, a sign language interpreting agency. "
+                    "You reason through business problems, draft proposals and analyze data such as "
+                    "assignment volume, interpreter availability and client mix. "
+                    "You have access to PostgreSQL and file system tools. "
                     "Always structure your analysis clearly with concrete recommendations."
                 ),
                 "temperature": 0.2,
             },
-            "meta": {"description": "phi4 reasoning model for analysis, proposals, and data work"},
+            "meta": {"description": "Analysis, proposals and data work"},
         },
     ]
 
-    r = requests.get(f"{BASE}/api/v1/models/list", headers=HEADERS, timeout=10)
+    r = requests.get(f"{BASE}/api/v1/models/list", headers=HEADERS, timeout=60)
     existing_ids = {m.get("id") for m in r.json().get("items", [])} if r.ok else set()
 
     for preset in presets:
@@ -203,7 +207,7 @@ def create_model_presets(kb_id):
             f"{BASE}/api/v1/models/create",
             headers=HEADERS,
             json=preset,
-            timeout=10,
+            timeout=60,
         )
         if create_r.ok:
             print(f"  ✓ Created: {preset['name']}")
@@ -230,7 +234,7 @@ def import_n8n_workflows():
         workflow.setdefault("settings", {})
 
         # Check if already imported
-        r = requests.get(f"{N8N_BASE}/workflows", headers=n8n_headers, timeout=10)
+        r = requests.get(f"{N8N_BASE}/workflows", headers=n8n_headers, timeout=60)
         if r.ok:
             names = [w.get("name") for w in r.json().get("data", [])]
             if workflow.get("name") in names:
@@ -242,7 +246,7 @@ def import_n8n_workflows():
             f"{N8N_BASE}/workflows",
             headers=n8n_headers,
             json=workflow,
-            timeout=10,
+            timeout=60,
         )
         if create_r.ok:
             print(f"  ✓ Imported: {workflow.get('name')}")

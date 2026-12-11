@@ -54,7 +54,8 @@ def substitute(value: str) -> str:
 
 def walk(obj):
     if isinstance(obj, dict):
-        return {k: walk(v) for k, v in obj.items()}
+        # Keys starting with "_" are comments; copy them unchanged.
+        return {k: (v if k.startswith("_") else walk(v)) for k, v in obj.items()}
     if isinstance(obj, list):
         out = []
         for v in obj:

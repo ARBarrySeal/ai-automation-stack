@@ -19,6 +19,12 @@ Local AI stack on Docker plus lead-generation scripts:
 
 ## Common commands
 
+Helpers start on demand, nothing at Windows startup: `start-stack.bat` starts
+Docker, the containers and `scripts/ondemand_gateway.py`, which answers on
+127.0.0.1:7777 (relay) and :8000 (mcpo), starts each on first use and stops it
+after 15 idle minutes. `stop-stack.bat` stops it all. Claude Code launches the
+`pipeline-desktop` MCP server itself (`--stdio`).
+
 ```bash
 docker compose up -d          # start (add -f docker-compose.gpu.yml for NVIDIA)
 docker compose down           # stop
