@@ -7,13 +7,12 @@ Pulls active solicitations in the last 120 days, place of performance CA + nearb
 states, writes CSV + Markdown summary to OUTPUT_DIR/interpretation_opportunities/.
 Shows how to point the same SAM.gov scraper at a completely different industry.
 """
-import os
 import csv
+import os
 from datetime import datetime, timedelta
 
 import requests
-from _env import require, VERIFY_SSL, OUTPUT_DIR
-
+from _env import OUTPUT_DIR, VERIFY_SSL, require
 
 API_KEY = require("SAM_GOV_API_KEY")
 BASE_URL = "https://api.sam.gov/opportunities/v2/search"
@@ -208,7 +207,7 @@ def main():
     all_opps = []
     seen = set()
 
-    print(f"\nSAM.gov Interpretation/ASL scraper")
+    print("\nSAM.gov Interpretation/ASL scraper")
     print(f"Posted range: {posted_from} -> {posted_to}")
     print(f"Target states: {', '.join(TARGET_STATES)} (+ national, + OCONUS deaf/ASL)")
     print("=" * 72)
@@ -266,7 +265,7 @@ def main():
         print(f"CSV saved: {csv_path}")
 
     with open(md_path, "w", encoding="utf-8") as f:
-        f.write(f"# SAM.gov Interpretation & ASL Opportunities\n")
+        f.write("# SAM.gov Interpretation & ASL Opportunities\n")
         f.write(f"**Pulled:** {today.strftime('%Y-%m-%d')} | ")
         f.write(f"**Posted range:** last 120 days | **Total:** {len(all_opps)}\n\n")
         f.write(f"Target NAICS: {', '.join(TARGET_NAICS.keys())} | ")

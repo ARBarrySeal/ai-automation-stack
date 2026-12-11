@@ -3,7 +3,7 @@ Renames the default HubSpot Sales Pipeline to CMMC Consulting Pipeline
 and updates stage names to match the CMMC consulting sales process.
 Also runs through all 312 contacts to tag untagged ones.
 """
-import requests, json
+import requests
 from _env import require
 
 T = require("HUBSPOT_TOKEN")
@@ -30,7 +30,7 @@ def rename_pipeline():
         timeout=10
     )
     if r.ok:
-        print(f"Pipeline renamed to: CMMC Consulting Pipeline")
+        print("Pipeline renamed to: CMMC Consulting Pipeline")
     else:
         print(f"Pipeline rename error: {r.status_code} {r.text[:150]}")
 

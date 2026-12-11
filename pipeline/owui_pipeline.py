@@ -3,9 +3,9 @@ owui_pipeline.py — Open WebUI filter pipeline.
 Auto-routes heavy requests through Ollama->Claude relay.
 Light requests pass through unchanged.
 """
-from typing import List, Optional
-from pydantic import BaseModel
+
 import requests
+from pydantic import BaseModel
 
 OLLAMA_URL = "http://ollama:11434/api/generate"
 RELAY_URL = "http://host.docker.internal:7777/relay"
@@ -41,7 +41,7 @@ class Pipeline:
         msg_lower = message.lower()
         return any(kw in msg_lower for kw in HEAVY_KEYWORDS)
 
-    def _get_last_user_message(self, messages: List[dict]) -> str:
+    def _get_last_user_message(self, messages: list[dict]) -> str:
         for msg in reversed(messages):
             if msg.get("role") == "user":
                 content = msg.get("content", "")
@@ -53,7 +53,7 @@ class Pipeline:
                 return str(content)
         return ""
 
-    def inlet(self, body: dict, user: Optional[dict] = None) -> dict:
+    def inlet(self, body: dict, user: dict | None = None) -> dict:
         messages = body.get("messages", [])
         files = body.get("files", [])
         last_message = self._get_last_user_message(messages)

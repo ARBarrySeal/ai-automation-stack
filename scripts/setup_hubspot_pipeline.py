@@ -2,7 +2,7 @@
 Sets up a CMMC consulting deal pipeline in HubSpot with proper stages.
 Also tags existing contacts as CMMC prospects.
 """
-import requests, json
+import requests
 from _env import require
 
 HS_TOKEN = require("HUBSPOT_TOKEN")

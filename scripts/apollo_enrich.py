@@ -5,8 +5,11 @@ Enriches company + finds decision-maker contacts, then updates HubSpot.
 Input: a CSV with columns name,hubspot_id (default examples/companies.example.csv,
 override with --input). Tip: enrich_all.py pulls the list from HubSpot instead.
 """
-import requests, json, time, csv, os
-from _env import env, require, VERIFY_SSL, ROOT, OUTPUT_DIR
+import csv
+import time
+
+import requests
+from _env import OUTPUT_DIR, ROOT, VERIFY_SSL, env, require
 
 APOLLO_KEY = env("APOLLO_KEY_FREE") or require("APOLLO_KEY")  # free plan - search blocked
 TAVILY_KEY = require("TAVILY_API_KEY")
@@ -79,7 +82,7 @@ def get_company_domain(company_name):
             "bloomberg.com", "crunchbase.com", "zoominfo.com")
     for res in results:
         url = res.get("url", "")
-        domain = url.replace("https://", "").replace("http://", "").split("/")[0].lstrip("www.")
+        domain = url.replace("https://", "").replace("http://", "").split("/")[0].removeprefix("www.")
         if not any(s in domain for s in skip) and domain:
             return domain
     return ""

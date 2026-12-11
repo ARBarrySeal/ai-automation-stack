@@ -8,9 +8,8 @@ import subprocess
 import sys
 import time
 
-import requests
-
 import _env  # noqa: F401 — loads .env into os.environ on import
+import requests
 
 SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
 

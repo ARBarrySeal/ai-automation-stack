@@ -13,9 +13,8 @@ Gmail API enabled, download it, and save it as gcp-oauth.keys.json in that folde
 import json
 from pathlib import Path
 
+from _env import SENDER_EMAIL, env
 from google_auth_oauthlib.flow import InstalledAppFlow
-
-from _env import env, SENDER_EMAIL
 
 CREDS_DIR = Path(env("GMAIL_CREDENTIALS_DIR", "~/.gmail-mcp")).expanduser()
 OAUTH_PATH = CREDS_DIR / "gcp-oauth.keys.json"

@@ -16,7 +16,6 @@ domains.txt: one domain per line (blank lines and # comments ignored).
 import argparse
 import csv
 import ssl
-import sys
 import urllib.request
 
 # The six headers graders like securityheaders.com score on

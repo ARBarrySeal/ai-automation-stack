@@ -4,8 +4,8 @@ Patches the workflows named below (find them by name in n8n), if they exist:
 Lead Outreach Email, Daily Follow-up: Stale Leads. The SAM.gov pipeline calls the
 outreach webhook, so it inherits the change.
 """
-import requests, json
-from _env import require, env, BUSINESS_NAME, BUSINESS_REGION, CALENDLY_URL
+import requests
+from _env import BUSINESS_NAME, BUSINESS_REGION, CALENDLY_URL, require
 
 N8N = 'http://localhost:5678/api/v1'
 KEY = require('N8N_API_KEY')

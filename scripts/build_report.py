@@ -14,14 +14,13 @@ import argparse
 import json
 from datetime import date
 
+from _env import BUSINESS_NAME, CALENDLY_URL, OUTPUT_DIR, ROOT
 from docx import Document
-from docx.shared import Pt, RGBColor, Inches, Cm
-from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.enum.table import WD_TABLE_ALIGNMENT
-from docx.oxml.ns import qn
+from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
-
-from _env import ROOT, OUTPUT_DIR, BUSINESS_NAME, CALENDLY_URL
+from docx.oxml.ns import qn
+from docx.shared import Inches, Pt, RGBColor
 
 COMPANIES = []
 EMAILS = {}

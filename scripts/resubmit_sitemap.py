@@ -17,11 +17,11 @@ import argparse
 import json
 import subprocess
 import sys
+import urllib.error
 import urllib.parse
 import urllib.request
-import urllib.error
 
-from _env import require, env
+from _env import env, require
 
 SA = require("GSC_SERVICE_ACCOUNT")
 SCOPE = "https://www.googleapis.com/auth/webmasters"

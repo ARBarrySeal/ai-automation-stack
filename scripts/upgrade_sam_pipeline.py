@@ -2,8 +2,8 @@
 Upgrades the SAM.gov -> HubSpot pipeline to enrich each company
 via Apollo org enrichment before generating the outreach email.
 """
-import requests, json
-from _env import require, env, CALENDLY_URL
+import requests
+from _env import CALENDLY_URL, require
 
 N8N = 'http://localhost:5678/api/v1'
 KEY = require('N8N_API_KEY')
@@ -242,10 +242,10 @@ payload = {
 }
 r2 = requests.put(f'{N8N}/workflows/{WF_ID}', headers=H, json=payload, timeout=15)
 if r2.ok:
-    print(f'SAM.gov pipeline upgraded with Apollo enrichment: 200 OK')
-    print(f'  Apollo: org enrichment (domain, employees, LinkedIn, industry)')
-    print(f'  HubSpot: companies + notes + contacts')
+    print('SAM.gov pipeline upgraded with Apollo enrichment: 200 OK')
+    print('  Apollo: org enrichment (domain, employees, LinkedIn, industry)')
+    print('  HubSpot: companies + notes + contacts')
     print(f'  Calendly: {CALENDLY} embedded in all outreach emails')
-    print(f'  Webhook: POST http://localhost:5678/webhook/sam-leads')
+    print('  Webhook: POST http://localhost:5678/webhook/sam-leads')
 else:
     print(f'Error: {r2.status_code} {r2.text[:200]}')
